@@ -1,0 +1,54 @@
+name: Plugin CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        redmine: ["2.6.10", "3.4.13", "4.2.11", "5.1.10", "6.1.0"]
+
+    steps:
+      - name: Checkout Redmine
+        uses: actions/checkout@v4
+        with:
+          repository: redmine/redmine
+          ref: ${{ matrix.redmine }}
+          path: redmine
+      - name: Checkout plugin
+        uses: actions/checkout@v4
+        with:
+          path: redmine/plugins/plantuml
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: head
+          bundler-cache: true
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsqlite3-dev plantuml
+        shell: bash
+
+      - name: Configure Redmine
+        working-directory: redmine
+        run: |
+          bundle install --jobs 4 --retry 3
+          # SQLite 用のデータベース設定
+          cat > config/database.yml <<EOF
+          test:
+            adapter: sqlite3
+            database: db/test.sqlite3
+          EOF
+          bundle exec rake db:migrate RAILS_ENV=test
+
+      - name: Run plugin tests
+        working-directory: redmine
+        run: |
+          bundle exec rake redmine:plugins:test
